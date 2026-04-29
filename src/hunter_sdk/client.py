@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Mapping, cast
+from collections.abc import Callable, Mapping
+from typing import TypeVar
 
 import httpx
+from pydantic import ValidationError
 
 from hunter_sdk.config import HunterConfig
 from hunter_sdk.exceptions import HunterApiError
 from hunter_sdk.models import Account, DomainSearch, EmailVerification
+from hunter_sdk.parsers import parse_account, parse_domain_search, parse_email_verification
 
 HTTP_ERROR_STATUS = 400
+ParsedModel = TypeVar(
+    'ParsedModel',
+    Account,
+    DomainSearch,
+    EmailVerification,
+)
 
 
 class HunterClient:
@@ -25,12 +34,17 @@ class HunterClient:
             headers={'Accept': 'application/json'},
         )
 
-    def email_verifier(self, *, email: str) -> EmailVerification:
+    def verify_email(self, *, email: str) -> EmailVerification:
         """Validate an email via Hunter.io."""
-        payload = _get_data(self._client, self.config.api_key, '/email-verifier', {'email': email})
-        return cast(EmailVerification, payload)
+        payload = _get_data(
+            self._client,
+            self.config.api_key,
+            '/email-verifier',
+            {'email': email},
+        )
+        return _validate_payload(parse_email_verification, payload)
 
-    def domain_search(
+    def search_domain(
         self,
         *,
         domain: str,
@@ -43,13 +57,18 @@ class HunterClient:
             query['limit'] = str(limit)
         if offset is not None:
             query['offset'] = str(offset)
-        payload = _get_data(self._client, self.config.api_key, '/domain-search', query)
-        return cast(DomainSearch, payload)
+        payload = _get_data(
+            self._client,
+            self.config.api_key,
+            '/domain-search',
+            query,
+        )
+        return _validate_payload(parse_domain_search, payload)
 
-    def account(self) -> Account:
+    def get_account(self) -> Account:
         """Fetch account information."""
         payload = _get_data(self._client, self.config.api_key, '/account', {})
-        return cast(Account, payload)
+        return _validate_payload(parse_account, payload)
 
     def close(self) -> None:
         """Close underlying HTTP session."""
@@ -69,7 +88,7 @@ def _get_data(
     api_key: str,
     path: str,
     query: Mapping[str, str],
-) -> Mapping[str, object]:
+) -> dict[str, object]:
     """Perform a GET request and return `data` field."""
     request_params = dict(query)
     request_params['api_key'] = api_key
@@ -86,10 +105,10 @@ def _get_data(
     data_obj = payload.get('data')
     if not isinstance(data_obj, dict):
         raise HunterApiError('Missing data in response', status_code=response.status_code)
-    return cast(Mapping[str, object], data_obj)
+    return data_obj
 
 
-def _parse_json(response: httpx.Response) -> Mapping[str, object]:
+def _parse_json(response: httpx.Response) -> dict[str, object]:
     """Parse JSON body into a dict."""
     try:
         json_payload = response.json()
@@ -97,7 +116,7 @@ def _parse_json(response: httpx.Response) -> Mapping[str, object]:
         raise HunterApiError('Invalid JSON response', status_code=response.status_code) from exc
     if not isinstance(json_payload, dict):
         raise HunterApiError('Unexpected JSON payload', status_code=response.status_code)
-    return cast(Mapping[str, object], json_payload)
+    return json_payload
 
 
 def _error_message(payload: Mapping[str, object]) -> str:
@@ -110,3 +129,14 @@ def _error_message(payload: Mapping[str, object]) -> str:
             if isinstance(details, str) and details:
                 return details
     return 'Hunter API error'
+
+
+def _validate_payload(
+    parser: Callable[[dict[str, object]], ParsedModel],
+    payload: dict[str, object],
+) -> ParsedModel:
+    """Validate external payload and convert it into typed model."""
+    try:
+        return parser(payload)
+    except ValidationError as exc:
+        raise HunterApiError('Unexpected API payload shape') from exc

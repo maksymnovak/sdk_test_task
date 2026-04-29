@@ -14,11 +14,11 @@ HunterRecord = EmailVerification | DomainSearch | Account
 class HunterClientLike(Protocol):
     """Client interface for the service layer."""
 
-    def email_verifier(self, *, email: str) -> EmailVerification:
+    def verify_email(self, *, email: str) -> EmailVerification:
         """Validate an email."""
         raise NotImplementedError
 
-    def domain_search(
+    def search_domain(
         self,
         *,
         domain: str,
@@ -28,21 +28,21 @@ class HunterClientLike(Protocol):
         """Search by domain."""
         raise NotImplementedError
 
-    def account(self) -> Account:
+    def get_account(self) -> Account:
         """Fetch account info."""
         raise NotImplementedError
 
 
 @dataclass(frozen=True, slots=True)
-class HunterService:
-    """Orchestrates API calls and stores results in a sandbox storage."""
+class HunterLookupService:
+    """Orchestrates Hunter lookups and persists results in storage."""
 
     client: HunterClientLike
     storage: Storage[str, HunterRecord]
 
     def verify_email(self, *, email: str) -> EmailVerification:
         """Verify email and store result."""
-        record = self.client.email_verifier(email=email)
+        record = self.client.verify_email(email=email)
         key = _email_key(email)
         _upsert(self.storage, key, record)
         return record
@@ -55,7 +55,7 @@ class HunterService:
         offset: int | None = None,
     ) -> DomainSearch:
         """Search domain and store result."""
-        record = self.client.domain_search(
+        record = self.client.search_domain(
             domain=domain,
             limit=limit,
             offset=offset,
@@ -66,7 +66,7 @@ class HunterService:
 
     def fetch_account(self) -> Account:
         """Fetch account and store result."""
-        record = self.client.account()
+        record = self.client.get_account()
         _upsert(self.storage, 'account', record)
         return record
 

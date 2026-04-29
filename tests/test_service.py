@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from hunter_sdk.models import Account, DomainSearch, EmailVerification
-from hunter_sdk.service import HunterRecord, HunterService
+from hunter_sdk.service import HunterLookupService, HunterRecord
 from hunter_sdk.storage.memory import InMemoryStorage
 
 
@@ -17,7 +17,7 @@ class FakeHunterClient:
     domain_calls: int = 0
     account_calls: int = 0
 
-    def email_verifier(self, *, email: str) -> EmailVerification:
+    def verify_email(self, *, email: str) -> EmailVerification:
         self.email_calls += 1
         return {
             'email': email,
@@ -28,7 +28,7 @@ class FakeHunterClient:
             'webmail': False,
         }
 
-    def domain_search(
+    def search_domain(
         self,
         *,
         domain: str,
@@ -49,7 +49,7 @@ class FakeHunterClient:
             ],
         }
 
-    def account(self) -> Account:
+    def get_account(self) -> Account:
         self.account_calls += 1
         return {
             'email': 'user@example.com',
@@ -61,7 +61,7 @@ class FakeHunterClient:
 def test_service_stores_results() -> None:
     client = FakeHunterClient()
     storage: InMemoryStorage[str, HunterRecord] = InMemoryStorage()
-    service = HunterService(client=client, storage=storage)
+    service = HunterLookupService(client=client, storage=storage)
 
     email_result = service.verify_email(email="a@example.com")
     assert email_result['email'] == 'a@example.com'
@@ -81,7 +81,7 @@ def test_service_stores_results() -> None:
 def test_service_upserts() -> None:
     client = FakeHunterClient()
     storage: InMemoryStorage[str, HunterRecord] = InMemoryStorage()
-    service = HunterService(client=client, storage=storage)
+    service = HunterLookupService(client=client, storage=storage)
 
     first = service.verify_email(email="a@example.com")
     second = service.verify_email(email="a@example.com")
